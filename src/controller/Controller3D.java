@@ -6,8 +6,10 @@ import renderer.WireRenderer;
 import solid.Axis;
 import solid.Cone;
 import solid.Cube;
+import solid.Curve;
 import solid.Cylinder;
 import solid.Icosahedron;
+import solid.Polyline;
 import solid.Prism;
 import solid.Pyramid;
 import solid.Solid;
@@ -15,7 +17,9 @@ import solid.Sphere;
 import solid.Tetrahedron;
 import solid.Torus;
 import solid.TorusKnot;
+import solid.VivianiCurve;
 import transforms.Camera;
+import transforms.Cubic;
 import transforms.Mat4;
 import transforms.Mat4OrthoRH;
 import transforms.Mat4PerspRH;
@@ -43,6 +47,7 @@ public class Controller3D {
 
     private final List<Solid> solids = new ArrayList<>();
     private final List<Solid> axes = new ArrayList<>();
+    private final List<Solid> curves = new ArrayList<>();
 
     private Camera camera;
     private Mat4 proj;
@@ -94,6 +99,19 @@ public class Controller3D {
         cube.setModel(new Mat4Scale(2).mul(new Mat4Transl(3, -6, 0)));
         solids.add(cube);
 
+        Point3D p1 = cube.getVb().get(0).mul(cube.getModel());
+        Point3D p2 = new Point3D(1.5, -0.5, 1.5).mul(cube.getModel());
+        Point3D p3 = new Point3D(-0.5, 1.5, -0.5).mul(cube.getModel());
+        Point3D p4 = cube.getVb().get(6).mul(cube.getModel());
+
+        Point3D r1 = new Point3D(p2.getX() - p1.getX(), p2.getY() - p1.getY(), p2.getZ() - p1.getZ(), 0);
+        Point3D r4 = new Point3D(p4.getX() - p3.getX(), p4.getY() - p3.getY(), p4.getZ() - p3.getZ(), 0);
+
+        curves.add(new Polyline(0x808080, p1, p2, p3, p4));
+        curves.add(new Curve(Cubic.BEZIER, p1, p2, p3, p4, 40, 0x00FFFF));
+        curves.add(new Curve(Cubic.FERGUSON, p1, p4, r1, r4, 40, 0xFF00FF));
+        curves.add(new Curve(Cubic.COONS, p1, p2, p3, p4, 40, 0xFFA500));
+
         Solid cone = new Cone(20);
         cone.setModel(new Mat4Transl(-8, 0, 0));
         solids.add(cone);
@@ -121,6 +139,10 @@ public class Controller3D {
         Solid torusKnot = new TorusKnot(2, 3, 120, 6, 0.15);
         torusKnot.setModel(new Mat4Transl(4, 5, 1));
         solids.add(torusKnot);
+
+        Solid viviani = new VivianiCurve(0.7, 100, 0x80FF80);
+        viviani.setModel(new Mat4Transl(-8, 5, 1.4));
+        curves.add(viviani);
     }
 
     private void initListeners() {
@@ -279,6 +301,7 @@ public class Controller3D {
                 renderer.render(solids.get(i));
             }
         }
+        renderer.render(curves);
         for (Solid axis : axes) {
             renderer.renderAxis(axis);
         }
