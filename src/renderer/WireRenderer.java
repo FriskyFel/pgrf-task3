@@ -24,7 +24,11 @@ public class WireRenderer {
     }
 
     public void render(Solid solid) {
-        renderEdges(solid, solid.getModel().mul(view).mul(proj));
+        render(solid, solid.getColor());
+    }
+
+    public void render(Solid solid, int color) {
+        renderEdges(solid, solid.getModel().mul(view).mul(proj), color);
     }
 
     public void render(List<Solid> solids) {
@@ -34,10 +38,10 @@ public class WireRenderer {
     }
 
     public void renderAxis(Solid axis) {
-        renderEdges(axis, view.mul(proj));
+        renderEdges(axis, view.mul(proj), axis.getColor());
     }
 
-    private void renderEdges(Solid solid, Mat4 matrix) {
+    private void renderEdges(Solid solid, Mat4 matrix, int color) {
         for (int i = 0; i < solid.getIb().size() - 1; i += 2) {
             int indexA = solid.getIb().get(i);
             int indexB = solid.getIb().get(i + 1);
@@ -63,9 +67,45 @@ public class WireRenderer {
                     (int) Math.round(vA.getY()),
                     (int) Math.round(vB.getX()),
                     (int) Math.round(vB.getY()),
-                    solid.getColor()
+                    color
             );
         }
+    }
+
+    public double distance(Solid solid, int x, int y) {
+        Mat4 matrix = solid.getModel().mul(view).mul(proj);
+        double min = Double.MAX_VALUE;
+
+        for (int i = 0; i < solid.getIb().size() - 1; i += 2) {
+            Point3D pA = solid.getVb().get(solid.getIb().get(i)).mul(matrix);
+            Point3D pB = solid.getVb().get(solid.getIb().get(i + 1)).mul(matrix);
+
+            if (!isInside(pA) || !isInside(pB)) {
+                continue;
+            }
+
+            Optional<Vec3D> dA = pA.dehomog();
+            Optional<Vec3D> dB = pB.dehomog();
+            if (!dA.isPresent() || !dB.isPresent()) {
+                continue;
+            }
+
+            Vec3D vA = transformToWindow(dA.get());
+            Vec3D vB = transformToWindow(dB.get());
+
+            double ex = vB.getX() - vA.getX();
+            double ey = vB.getY() - vA.getY();
+            double lengthSq = ex * ex + ey * ey;
+            double t = 0;
+            if (lengthSq > 0) {
+                t = ((x - vA.getX()) * ex + (y - vA.getY()) * ey) / lengthSq;
+                t = Math.max(0, Math.min(1, t));
+            }
+            double px = vA.getX() + t * ex - x;
+            double py = vA.getY() + t * ey - y;
+            min = Math.min(min, Math.sqrt(px * px + py * py));
+        }
+        return min;
     }
 
     private boolean isInside(Point3D p) {

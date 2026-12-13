@@ -4,16 +4,27 @@ import rasterize.LineRasterizer;
 import rasterize.LineRasterizerTrivial;
 import renderer.WireRenderer;
 import solid.Axis;
+import solid.Cone;
 import solid.Cube;
+import solid.Cylinder;
+import solid.Icosahedron;
+import solid.Prism;
 import solid.Pyramid;
 import solid.Solid;
+import solid.Sphere;
 import solid.Tetrahedron;
+import solid.Torus;
+import solid.TorusKnot;
 import transforms.Camera;
 import transforms.Mat4;
 import transforms.Mat4OrthoRH;
 import transforms.Mat4PerspRH;
+import transforms.Mat4RotX;
+import transforms.Mat4RotY;
+import transforms.Mat4RotZ;
 import transforms.Mat4Scale;
 import transforms.Mat4Transl;
+import transforms.Point3D;
 import transforms.Vec3D;
 import view.Panel;
 
@@ -40,6 +51,10 @@ public class Controller3D {
     private final double step = 0.5;
     private int lastX, lastY;
 
+    private int selected = -1;
+    private char mode = 't';
+    private int axis = 0;
+
     public Controller3D(Panel panel) {
         this.panel = panel;
 
@@ -47,9 +62,9 @@ public class Controller3D {
         renderer = new WireRenderer(lineRasterizer, panel.getRaster().getWidth(), panel.getRaster().getHeight());
 
         camera = new Camera()
-                .withPosition(new Vec3D(10, 8, 6))
-                .withAzimuth(Math.PI * 1.21)
-                .withZenith(-Math.PI * 0.14)
+                .withPosition(new Vec3D(0, -14, 10))
+                .withAzimuth(Math.toRadians(90))
+                .withZenith(Math.toRadians(-35))
                 .withFirstPerson(true);
 
         renderer.setView(camera.getViewMatrix());
@@ -68,16 +83,44 @@ public class Controller3D {
         axes.add(new Axis(0, 0, 3, 0x0000FF));
 
         Solid tetrahedron = new Tetrahedron();
-        tetrahedron.setModel(new Mat4Transl(0, 4, 1));
+        tetrahedron.setModel(new Mat4Transl(-4, -5, 1));
         solids.add(tetrahedron);
 
         Solid pyramid = new Pyramid();
-        pyramid.setModel(new Mat4Transl(4, -2, 0));
+        pyramid.setModel(new Mat4Transl(0, -5, 0));
         solids.add(pyramid);
 
         Solid cube = new Cube();
-        cube.setModel(new Mat4Scale(2).mul(new Mat4Transl(-3, -3, 0)));
+        cube.setModel(new Mat4Scale(2).mul(new Mat4Transl(3, -6, 0)));
         solids.add(cube);
+
+        Solid cone = new Cone(20);
+        cone.setModel(new Mat4Transl(-8, 0, 0));
+        solids.add(cone);
+
+        Solid cylinder = new Cylinder(20);
+        cylinder.setModel(new Mat4Transl(-4.5, 0, 0));
+        solids.add(cylinder);
+
+        Solid icosahedron = new Icosahedron();
+        icosahedron.setModel(new Mat4Scale(0.6).mul(new Mat4Transl(4.5, 0, 1.2)));
+        solids.add(icosahedron);
+
+        Solid prism = new Prism();
+        prism.setModel(new Mat4Transl(8, 0, 0));
+        solids.add(prism);
+
+        Solid torus = new Torus(1, 0.4, 24, 10);
+        torus.setModel(new Mat4Transl(-4, 5, 0.5));
+        solids.add(torus);
+
+        Solid sphere = new Sphere(1, 16, 10);
+        sphere.setModel(new Mat4Transl(0, 5, 1));
+        solids.add(sphere);
+
+        Solid torusKnot = new TorusKnot(2, 3, 120, 6, 0.15);
+        torusKnot.setModel(new Mat4Transl(4, 5, 1));
+        solids.add(torusKnot);
     }
 
     private void initListeners() {
@@ -113,6 +156,30 @@ public class Controller3D {
                         perspective = !perspective;
                         updateProj();
                         break;
+                    case KeyEvent.VK_T:
+                        mode = 't';
+                        break;
+                    case KeyEvent.VK_R:
+                        mode = 'r';
+                        break;
+                    case KeyEvent.VK_M:
+                        mode = 'm';
+                        break;
+                    case KeyEvent.VK_X:
+                        axis = 0;
+                        break;
+                    case KeyEvent.VK_Y:
+                        axis = 1;
+                        break;
+                    case KeyEvent.VK_Z:
+                        axis = 2;
+                        break;
+                    case KeyEvent.VK_RIGHT:
+                        transformSelected(1);
+                        break;
+                    case KeyEvent.VK_LEFT:
+                        transformSelected(-1);
+                        break;
                 }
 
                 renderer.setView(camera.getViewMatrix());
@@ -126,6 +193,20 @@ public class Controller3D {
                 panel.requestFocusInWindow();
                 lastX = e.getX();
                 lastY = e.getY();
+            }
+
+            @Override
+            public void mouseClicked(MouseEvent e) {
+                selected = -1;
+                double best = 8;
+                for (int i = 0; i < solids.size(); i++) {
+                    double d = renderer.distance(solids.get(i), e.getX(), e.getY());
+                    if (d < best) {
+                        best = d;
+                        selected = i;
+                    }
+                }
+                drawScene();
             }
         });
 
@@ -147,6 +228,37 @@ public class Controller3D {
         });
     }
 
+    private void transformSelected(int direction) {
+        if (selected < 0) {
+            return;
+        }
+
+        Solid solid = solids.get(selected);
+        Point3D center = solid.getCenter().mul(solid.getModel());
+        Mat4 toOrigin = new Mat4Transl(-center.getX(), -center.getY(), -center.getZ());
+        Mat4 back = new Mat4Transl(center.getX(), center.getY(), center.getZ());
+
+        Mat4 transform;
+        if (mode == 't') {
+            double d = 0.5 * direction;
+            transform = new Mat4Transl(axis == 0 ? d : 0, axis == 1 ? d : 0, axis == 2 ? d : 0);
+        } else if (mode == 'r') {
+            double angle = Math.toRadians(10) * direction;
+            if (axis == 0) {
+                transform = new Mat4RotX(angle);
+            } else if (axis == 1) {
+                transform = new Mat4RotY(angle);
+            } else {
+                transform = new Mat4RotZ(angle);
+            }
+        } else {
+            double s = direction > 0 ? 1.1 : 1 / 1.1;
+            transform = new Mat4Scale(axis == 0 ? s : 1, axis == 1 ? s : 1, axis == 2 ? s : 1);
+        }
+
+        solid.setModel(solid.getModel().mul(toOrigin).mul(transform).mul(back));
+    }
+
     private void updateProj() {
         double ratio = panel.getRaster().getHeight() / (double) panel.getRaster().getWidth();
         if (perspective) {
@@ -160,7 +272,13 @@ public class Controller3D {
     private void drawScene() {
         panel.getRaster().clear();
 
-        renderer.render(solids);
+        for (int i = 0; i < solids.size(); i++) {
+            if (i == selected) {
+                renderer.render(solids.get(i), 0xFFFF00);
+            } else {
+                renderer.render(solids.get(i));
+            }
+        }
         for (Solid axis : axes) {
             renderer.renderAxis(axis);
         }
